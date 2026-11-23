@@ -1,0 +1,147 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  labels: { app: inventory, tier: backend }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: inventory } }
+  template:
+    metadata: { labels: { app: inventory, tier: backend } }
+    spec:
+      containers:
+        - name: inventory
+          image: ghcr.io/ahmetselimko/mini-erp-inventory:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: mini-erp-config }
+            - secretRef: { name: mini-erp-secrets }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: inventory }
+spec:
+  selector: { app: inventory }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  labels: { app: orders, tier: backend }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: orders } }
+  template:
+    metadata: { labels: { app: orders, tier: backend } }
+    spec:
+      containers:
+        - name: orders
+          image: ghcr.io/ahmetselimko/mini-erp-orders:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: mini-erp-config }
+            - secretRef: { name: mini-erp-secrets }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: orders }
+spec:
+  selector: { app: orders }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: planning
+  labels: { app: planning, tier: backend }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: planning } }
+  template:
+    metadata: { labels: { app: planning, tier: backend } }
+    spec:
+      containers:
+        - name: planning
+          image: ghcr.io/ahmetselimko/mini-erp-planning:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: mini-erp-config }
+            - secretRef: { name: mini-erp-secrets }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: planning }
+spec:
+  selector: { app: planning }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels: { app: gateway, tier: backend }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata: { labels: { app: gateway, tier: backend } }
+    spec:
+      containers:
+        - name: gateway
+          image: ghcr.io/ahmetselimko/mini-erp-gateway:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: mini-erp-config }
+            - secretRef: { name: mini-erp-secrets }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway }
+spec:
+  selector: { app: gateway }
+  ports: [{ port: 8080, targetPort: 8080 }]

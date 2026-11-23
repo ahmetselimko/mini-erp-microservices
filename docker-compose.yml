@@ -1,0 +1,91 @@
+name: mini-erp
+
+x-dotnet-env: &dotnet-env
+  ASPNETCORE_ENVIRONMENT: Production
+  ConnectionStrings__RabbitMq: amqp://guest:guest@rabbitmq:5672
+  Services__Inventory: http://inventory:8080/
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: minierp
+      POSTGRES_PASSWORD: minierp
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minierp"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports: ["5672:5672", "15672:15672"]   # 15672 = management UI (guest/guest)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 10
+
+  inventory:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { PROJECT: src/Services/Inventory/Inventory.Api/Inventory.Api.csproj, ASSEMBLY: Inventory.Api }
+    environment:
+      <<: *dotnet-env
+      ConnectionStrings__InventoryDb: Host=postgres;Database=inventory;Username=minierp;Password=minierp
+      ConnectionStrings__Redis: redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  orders:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { PROJECT: src/Services/Orders/Orders.Api/Orders.Api.csproj, ASSEMBLY: Orders.Api }
+    environment:
+      <<: *dotnet-env
+      ConnectionStrings__OrdersDb: Host=postgres;Database=orders;Username=minierp;Password=minierp
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  planning:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { PROJECT: src/Services/Planning/Planning.Api/Planning.Api.csproj, ASSEMBLY: Planning.Api }
+    environment:
+      <<: *dotnet-env
+      ConnectionStrings__PlanningDb: Host=postgres;Database=planning;Username=minierp;Password=minierp
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { PROJECT: src/Gateway/Gateway.Api/Gateway.Api.csproj, ASSEMBLY: Gateway.Api }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ReverseProxy__Clusters__inventory__Destinations__d1__Address: http://inventory:8080/
+      ReverseProxy__Clusters__orders__Destinations__d1__Address: http://orders:8080/
+      ReverseProxy__Clusters__planning__Destinations__d1__Address: http://planning:8080/
+    ports: ["8080:8080"]
+    depends_on: [inventory, orders, planning]
+
+  web:
+    build: ./frontend
+    ports: ["4200:80"]
+    depends_on: [gateway]
+
+volumes:
+  pgdata:

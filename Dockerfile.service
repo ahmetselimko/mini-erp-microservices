@@ -1,0 +1,19 @@
+# Builds any of the .NET services. Usage:
+#   docker build -f Dockerfile.service --build-arg PROJECT=src/Services/Orders/Orders.Api/Orders.Api.csproj .
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+ARG PROJECT
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY src/ src/
+RUN dotnet restore "$PROJECT"
+RUN dotnet publish "$PROJECT" -c Release -o /app --no-restore /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+WORKDIR /app
+COPY --from=build /app .
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+USER app
+ARG ASSEMBLY
+ENV ASSEMBLY=${ASSEMBLY}
+ENTRYPOINT ["sh", "-c", "exec dotnet \"$ASSEMBLY.dll\""]

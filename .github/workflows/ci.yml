@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  backend:
+    name: .NET build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet restore MiniErp.sln
+      - run: dotnet build MiniErp.sln --no-restore -c Release
+      - run: dotnet test MiniErp.sln --no-build -c Release --logger "trx;LogFileName=results.trx" --collect:"XPlat Code Coverage"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: "**/TestResults/**"
+
+  frontend:
+    name: Angular build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx ng build --configuration production
+
+  images:
+    name: Docker images
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { name: inventory, dockerfile: Dockerfile.service, context: ., project: src/Services/Inventory/Inventory.Api/Inventory.Api.csproj, assembly: Inventory.Api }
+          - { name: orders,    dockerfile: Dockerfile.service, context: ., project: src/Services/Orders/Orders.Api/Orders.Api.csproj,       assembly: Orders.Api }
+          - { name: planning,  dockerfile: Dockerfile.service, context: ., project: src/Services/Planning/Planning.Api/Planning.Api.csproj, assembly: Planning.Api }
+          - { name: gateway,   dockerfile: Dockerfile.service, context: ., project: src/Gateway/Gateway.Api/Gateway.Api.csproj,             assembly: Gateway.Api }
+          - { name: web,       dockerfile: frontend/Dockerfile, context: frontend }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          build-args: |
+            PROJECT=${{ matrix.project }}
+            ASSEMBLY=${{ matrix.assembly }}
+          push: ${{ github.event_name == 'push' }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/mini-erp-${{ matrix.name }}:latest
+            ghcr.io/${{ github.repository_owner }}/mini-erp-${{ matrix.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  k8s-manifests:
+    name: Validate Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render with kustomize
+        run: kubectl kustomize deploy/k8s > rendered.yaml
+      - name: Validate schemas
+        uses: docker://ghcr.io/yannh/kubeconform:latest
+        with:
+          args: "-strict -summary rendered.yaml"
