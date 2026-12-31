@@ -17,79 +17,88 @@ const TYPE_LABELS: Record<ItemType, string> = {
   standalone: true,
   imports: [ReactiveFormsModule, DecimalPipe],
   template: `
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <h1 class="toolbar-title">Items &amp; BOM</h1>
-        <span class="divider-v"></span>
-        <input class="input-sm" style="width: 190px;" [value]="search()" placeholder="Filter code or name…" (input)="search.set($any($event.target).value)" />
-        <select class="input-sm" aria-label="Filter by type" [value]="typeFilter()" (change)="typeFilter.set($any($event.target).value)">
-          <option value="All">All types</option>
-          @for (t of types; track t) {
-            <option [value]="t">{{ typeLabel(t) }}</option>
-          }
-        </select>
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Items &amp; bill of materials</h1>
+        <p class="page-meta">
+          <strong>{{ filtered().length }}</strong> items
+          <span class="dot">&middot;</span>
+          click a row to edit stock or components
+        </p>
       </div>
-      <div class="toolbar-right">
-        <span class="stat-inline">Items <strong>{{ filtered().length }}</strong></span>
-        @if (selected()) {
-          <span class="divider-v"></span>
-          <button type="button" class="secondary" (click)="startNewItem(codeInput)">New item</button>
-        }
-      </div>
+      @if (selected()) {
+        <div class="page-actions">
+          <button type="button" class="link-btn" (click)="startNewItem(codeInput)">+ New item</button>
+        </div>
+      }
     </div>
 
-    <div class="split-pane">
-      <div class="pane-main">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Code</th>
-                <th>Name</th>
-                <th>Type</th>
-                <th class="num">On hand</th>
-                <th class="num">Safety</th>
-                <th class="num">Lead (wk)</th>
-                <th class="num">Lot</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (i of filtered(); track i.id) {
-                <tr class="clickable" [class.selected]="selected()?.id === i.id" (click)="select(i)">
-                  <td class="mono">{{ i.code }}</td>
-                  <td>{{ i.name }}</td>
-                  <td class="muted">{{ typeLabel(i.type) }}</td>
-                  <td class="num" [class.low-stock]="i.onHand < i.safetyStock">{{ i.onHand | number }} {{ i.unit }}</td>
-                  <td class="num">{{ i.safetyStock | number }}</td>
-                  <td class="num">{{ i.leadTimeWeeks }}</td>
-                  <td class="num">{{ i.lotSize ? (i.lotSize | number) : 'L4L' }}</td>
-                </tr>
+    <div class="workspace">
+      <div class="workspace-main">
+        <div class="filter-row">
+          <div class="filter-inputs">
+            <input class="filter-input" [value]="search()" placeholder="Filter by code or name…" (input)="search.set($any($event.target).value)" />
+            <select class="filter-select" aria-label="Filter by type" [value]="typeFilter()" (change)="typeFilter.set($any($event.target).value)">
+              <option value="All">All types</option>
+              @for (t of types; track t) {
+                <option [value]="t">{{ typeLabel(t) }}</option>
               }
-            </tbody>
-          </table>
-          @if (!filtered().length) {
-            <div class="empty-state">
-              <p>{{ items().length ? 'No items match the current filter.' : 'No items yet.' }}</p>
-              <div class="empty-state-actions">
-                <button type="button" (click)="startNewItem(codeInput)">New item</button>
-                @if (search() || typeFilter() !== 'All') {
-                  <button type="button" class="secondary" (click)="resetFilters()">Clear filters</button>
-                }
-              </div>
-            </div>
+            </select>
+          </div>
+          @if (search() || typeFilter() !== 'All') {
+            <button type="button" class="link-btn" (click)="resetFilters()">Clear</button>
           }
         </div>
+
+        @if (filtered().length) {
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Name</th>
+                  <th>Type</th>
+                  <th class="num">On hand</th>
+                  <th class="num">Safety</th>
+                  <th class="num">Lead</th>
+                  <th class="num">Lot</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (i of filtered(); track i.id) {
+                  <tr class="clickable" [class.selected]="selected()?.id === i.id" (click)="select(i)">
+                    <td class="code">{{ i.code }}</td>
+                    <td>{{ i.name }}</td>
+                    <td class="muted">{{ typeLabel(i.type) }}</td>
+                    <td class="num" [class.low-stock]="i.onHand < i.safetyStock">{{ i.onHand | number }} {{ i.unit }}</td>
+                    <td class="num muted">{{ i.safetyStock | number }}</td>
+                    <td class="num">{{ i.leadTimeWeeks }}w</td>
+                    <td class="num muted">{{ i.lotSize ? (i.lotSize | number) : 'L4L' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="empty-note">
+            <span>{{ items().length ? 'No items match this filter.' : 'No items defined yet.' }}</span>
+            <button type="button" class="link-btn" (click)="startNewItem(codeInput)">Create item &rarr;</button>
+          </div>
+        }
       </div>
 
-      <aside class="pane-side">
-        <form class="pane-section" [formGroup]="form" (ngSubmit)="save()">
-          <div class="pane-section-head">
-            <h2 class="pane-section-title">{{ selected() ? 'Edit ' + selected()!.code : 'New item' }}</h2>
+      <aside class="workspace-side">
+        <form class="side-block" [formGroup]="form" (ngSubmit)="save()">
+          <div class="side-head">
+            <h2 class="side-title">{{ selected() ? selected()!.code : 'New item' }}</h2>
+            @if (selected()) {
+              <button type="button" class="link-btn" (click)="clear()">Cancel</button>
+            }
           </div>
           <div class="form-grid">
-            <label>Code <input #codeInput formControlName="code" /></label>
+            <label>Code <input #codeInput formControlName="code" placeholder="BOLT-M6" /></label>
             <label>Unit <input formControlName="unit" /></label>
-            <label class="span-2">Name <input formControlName="name" /></label>
+            <label class="span-2">Name <input formControlName="name" placeholder="Hex bolt M6" /></label>
             <label class="span-2">Type
               <select formControlName="type">
                 @for (t of types; track t) { <option [value]="t">{{ typeLabel(t) }}</option> }
@@ -100,62 +109,53 @@ const TYPE_LABELS: Record<ItemType, string> = {
             <label>On hand <input type="number" formControlName="onHand" /></label>
             <label>Safety stock <input type="number" formControlName="safetyStock" /></label>
           </div>
-          <div class="form-row">
+          <div class="form-foot">
             <div>
               @if (selected()) {
-                <button type="button" class="danger" (click)="remove()">Delete</button>
+                <button type="button" class="link-btn danger" (click)="remove()">Delete</button>
               }
             </div>
-            <div class="form-row-end">
-              @if (selected()) {
-                <button type="button" class="secondary" (click)="clear()">Cancel</button>
-              }
-              <button type="submit" [disabled]="form.invalid">{{ selected() ? 'Save' : 'Create' }}</button>
-            </div>
+            <button type="submit" [disabled]="form.invalid">{{ selected() ? 'Save changes' : 'Create item' }}</button>
           </div>
         </form>
 
         @if (selected(); as item) {
-          <div class="pane-section">
-            <div class="pane-section-head">
-              <h2 class="pane-section-title">Stock adjustment</h2>
+          <div class="side-block">
+            <div class="side-head">
+              <h2 class="side-title">Stock movement</h2>
               <span class="mono muted">{{ item.onHand | number }} {{ item.unit }}</span>
             </div>
             <div class="inline-3">
-              <label>Delta (+/-) <input type="number" #qty placeholder="+10" /></label>
+              <label>Delta <input type="number" #qty placeholder="+10" /></label>
               <label>Reason <input #reason placeholder="Receipt" /></label>
               <button type="button" (click)="adjust(item, +qty.value, reason.value, qty, reason)">Post</button>
             </div>
           </div>
 
-          <div class="pane-section">
-            <div class="pane-section-head">
-              <h2 class="pane-section-title">BOM ({{ bom().length }})</h2>
+          <div class="side-block">
+            <div class="side-head">
+              <h2 class="side-title">Components</h2>
+              <span class="section-hint">{{ bom().length }} lines</span>
             </div>
-            <table class="compact-table">
-              <thead>
-                <tr>
-                  <th>Component</th>
-                  <th class="num">Qty</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (l of bom(); track l.id) {
-                  <tr>
-                    <td><span class="mono">{{ l.childCode }}</span> {{ l.childName }}</td>
-                    <td class="num">{{ l.quantityPer | number }} {{ l.unit }}</td>
-                    <td class="num"><button type="button" class="text-btn danger-link" (click)="removeLine(item, l)">Remove</button></td>
-                  </tr>
-                } @empty {
-                  <tr><td colspan="3" class="empty-row">No components (purchased).</td></tr>
-                }
-              </tbody>
-            </table>
+            @if (bom().length) {
+              <table class="bom-table">
+                <tbody>
+                  @for (l of bom(); track l.id) {
+                    <tr>
+                      <td><span class="code" style="margin-right: 8px;">{{ l.childCode }}</span><span class="muted">{{ l.childName }}</span></td>
+                      <td class="num">{{ l.quantityPer | number }} {{ l.unit }}</td>
+                      <td class="num"><button type="button" class="link-btn danger" (click)="removeLine(item, l)">&times;</button></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <p class="section-hint" style="margin: 0;">Purchased item — no child components.</p>
+            }
             <div class="inline-bom">
-              <label>Component
+              <label>Add component
                 <select #child>
-                  @for (c of candidates(); track c.id) { <option [value]="c.id">{{ c.code }} - {{ c.name }}</option> }
+                  @for (c of candidates(); track c.id) { <option [value]="c.id">{{ c.code }} — {{ c.name }}</option> }
                 </select>
               </label>
               <label>Qty <input type="number" #per value="1" step="0.1" /></label>

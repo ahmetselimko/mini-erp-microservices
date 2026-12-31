@@ -6,187 +6,178 @@ import { ApiService } from '../core/api.service';
 import { MrpRecord, MrpRun, PlannedOrder } from '../core/models';
 import { NotificationService } from '../core/notification.service';
 
-type PlanningTab = 'orders' | 'grid' | 'history';
-
 @Component({
   selector: 'app-planning',
   standalone: true,
   imports: [DatePipe, DecimalPipe, RouterLink],
   template: `
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <h1 class="toolbar-title">MRP</h1>
-        <span class="divider-v"></span>
-        <button type="button" (click)="run()" [disabled]="running()">{{ running() ? 'Running…' : 'Run MRP' }}</button>
-        <button type="button" class="secondary" (click)="refresh()" [disabled]="running()">Refresh</button>
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Material planning</h1>
+        <p class="page-meta">
+          <strong>{{ planned().length }}</strong> planned orders
+          @if (lateCount() > 0) {
+            <span class="dot">&middot;</span>
+            <span class="alert-inline">{{ lateCount() }} release overdue</span>
+          }
+          <span class="dot">&middot;</span>
+          <strong>{{ lastRun()?.demandCount ?? 0 }}</strong> open demands
+          @if (lastRun(); as run) {
+            <span class="dot">&middot;</span>
+            last run <span class="mono">{{ run.startedAtUtc | date: 'HH:mm' }}</span>
+          }
+        </p>
       </div>
-      <div class="toolbar-right">
-        <span class="stat-inline">Planned <strong>{{ planned().length }}</strong></span>
-        <span class="divider-v"></span>
-        <span class="stat-inline" [class.bad]="lateCount() > 0">Overdue <strong>{{ lateCount() }}</strong></span>
-        <span class="divider-v"></span>
-        <span class="stat-inline">Demands <strong>{{ lastRun()?.demandCount ?? '—' }}</strong></span>
-        <span class="divider-v"></span>
-        <span class="stat-inline">Last run <strong>{{ lastRun() ? (lastRun()!.startedAtUtc | date: 'HH:mm:ss') : '—' }}</strong></span>
+      <div class="page-actions">
+        <button type="button" class="link-btn" (click)="refresh()" [disabled]="running()">Refresh</button>
+        <button type="button" (click)="run()" [disabled]="running()">{{ running() ? 'Running…' : 'Run MRP' }}</button>
       </div>
     </div>
 
     @if (lastRun()?.warnings?.length) {
-      <div class="warn-strip" role="alert">
+      <div class="warn-note" role="alert">
         @for (w of lastRun()!.warnings; track $index) {
-          <div>Warning: {{ w }}</div>
+          <div>{{ w }}</div>
         }
       </div>
     }
 
-    <div class="subtabs" role="tablist">
-      <button type="button" [class.active]="tab() === 'orders'" (click)="tab.set('orders')">
-        Planned orders <span class="subtab-count">{{ planned().length }}</span>
-      </button>
-      <button type="button" [class.active]="tab() === 'grid'" (click)="tab.set('grid')">
-        Time-phased grid <span class="subtab-count">{{ records().length }}</span>
-      </button>
-      <button type="button" [class.active]="tab() === 'history'" (click)="tab.set('history')">
-        Run history <span class="subtab-count">{{ runs().length }}</span>
-      </button>
-    </div>
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Planned orders</h2>
+        @if (planned().length) {
+          <span class="section-hint">Sorted by release window</span>
+        }
+      </div>
 
-    @if (tab() === 'orders') {
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Item code</th>
-              <th class="num">Quantity</th>
-              <th>Release date</th>
-              <th>Due date</th>
-              <th>Schedule</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of planned(); track p.id) {
-              <tr [class.late]="p.isLate">
-                <td class="mono">{{ p.itemCode }}</td>
-                <td class="num">{{ p.quantity | number }}</td>
-                <td class="mono">{{ p.releaseDate | date: 'yyyy-MM-dd' }}</td>
-                <td class="mono">{{ p.dueDate | date: 'yyyy-MM-dd' }}</td>
-                <td>
-                  @if (p.isLate) {
-                    <span class="flag-late">Overdue</span>
-                  } @else {
-                    <span class="flag-ok">On time</span>
-                  }
-                </td>
+      @if (planned().length) {
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="num">Qty</th>
+                <th>Release</th>
+                <th>Due</th>
+                <th>Note</th>
               </tr>
-            }
-          </tbody>
-        </table>
-        @if (!planned().length) {
-          <div class="empty-state">
-            <p>No planned orders yet. Place a sales order and run MRP.</p>
-            <div class="empty-state-actions">
-              <button type="button" (click)="run()" [disabled]="running()">Run MRP</button>
-              <button type="button" class="secondary" routerLink="/orders">New sales order</button>
-            </div>
-          </div>
-        }
-      </div>
-    }
-
-    @if (tab() === 'grid') {
-      @if (records().length) {
-        <div class="pane-bar">
-          <div class="toolbar-left">
-            <label style="flex-direction: row; align-items: center; gap: 6px;">
-              Item:
-              <select class="input-sm" (change)="recordItem.set(+$any($event.target).value)">
-                @for (r of records(); track r.itemId) {
-                  <option [value]="r.itemId" [selected]="r.itemId === record()?.itemId">{{ r.itemCode }} (LLC {{ r.lowLevelCode }})</option>
-                }
-              </select>
-            </label>
-          </div>
+            </thead>
+            <tbody>
+              @for (p of planned(); track p.id) {
+                <tr [class.late]="p.isLate">
+                  <td class="code">{{ p.itemCode }}</td>
+                  <td class="num">{{ p.quantity | number }}</td>
+                  <td class="mono">{{ p.releaseDate | date: 'MMM d, yyyy' }}</td>
+                  <td class="mono">{{ p.dueDate | date: 'MMM d, yyyy' }}</td>
+                  <td>
+                    @if (p.isLate) {
+                      <span class="status-late">release overdue</span>
+                    } @else {
+                      <span class="status-ok">on schedule</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </div>
-        @if (record(); as r) {
-          <div class="table-wrap">
-            <table class="mrp-grid">
-              <thead>
-                <tr>
-                  <th>Bucket</th>
-                  @for (w of weeks(); track w) { <th class="num">W{{ w }}</th> }
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th>Gross requirements</th>
-                  @for (v of r.grossRequirements; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '0' }}</td> }
-                </tr>
-                <tr>
-                  <th>Projected available</th>
-                  @for (v of r.projectedAvailable; track $index) { <td class="num" [class.low-stock]="v < 0">{{ v | number }}</td> }
-                </tr>
-                <tr>
-                  <th>Net requirements</th>
-                  @for (v of r.netRequirements; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '0' }}</td> }
-                </tr>
-                <tr>
-                  <th>Planned receipts</th>
-                  @for (v of r.plannedReceipts; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '0' }}</td> }
-                </tr>
-                <tr class="row-release">
-                  <th>Planned releases</th>
-                  @for (v of r.plannedReleases; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '0' }}</td> }
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        }
       } @else {
-        <div class="empty-state">
-          <p>Run MRP to generate the weekly time-phased grid.</p>
-          <div class="empty-state-actions">
-            <button type="button" (click)="run()" [disabled]="running()">Run MRP</button>
-          </div>
+        <div class="empty-note">
+          <span>No planned orders yet — place a sales order and run MRP.</span>
+          <button type="button" class="link-btn" routerLink="/orders">Go to orders</button>
         </div>
       }
-    }
+    </section>
 
-    @if (tab() === 'history') {
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Started (UTC)</th>
-              <th>Trigger</th>
-              <th class="num">Demands</th>
-              <th class="num">Planned</th>
-              <th class="num">Late</th>
-              <th class="num">Duration (ms)</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (r of runs(); track r.id) {
-              <tr>
-                <td class="mono">{{ r.startedAtUtc | date: 'yyyy-MM-dd HH:mm:ss' }}</td>
-                <td>{{ r.trigger }}</td>
-                <td class="num">{{ r.demandCount }}</td>
-                <td class="num">{{ r.plannedOrderCount }}</td>
-                <td class="num" [class.low-stock]="r.lateOrderCount > 0">{{ r.lateOrderCount }}</td>
-                <td class="num">{{ r.durationMs }}</td>
-              </tr>
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Time-phased sheet</h2>
+        @if (records().length) {
+          <select class="inline-select" aria-label="Select item" (change)="recordItem.set(+$any($event.target).value)">
+            @for (r of records(); track r.itemId) {
+              <option [value]="r.itemId" [selected]="r.itemId === record()?.itemId">{{ r.itemCode }} (LLC {{ r.lowLevelCode }})</option>
             }
-          </tbody>
-        </table>
-        @if (!runs().length) {
-          <div class="empty-state">
-            <p>No MRP runs recorded yet.</p>
-            <div class="empty-state-actions">
-              <button type="button" (click)="run()" [disabled]="running()">Run MRP</button>
-            </div>
-          </div>
+          </select>
+        } @else {
+          <span class="section-hint">Run MRP to inspect weekly buckets</span>
         }
       </div>
-    }
+
+      @if (record(); as r) {
+        <div class="table-scroll">
+          <table class="mrp-sheet">
+            <thead>
+              <tr>
+                <th>Week</th>
+                @for (w of weeks(); track w) { <th class="num">W{{ w }}</th> }
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>Gross requirements</th>
+                @for (v of r.grossRequirements; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '·' }}</td> }
+              </tr>
+              <tr>
+                <th>Projected available</th>
+                @for (v of r.projectedAvailable; track $index) { <td class="num" [class.low-stock]="v < 0">{{ v | number }}</td> }
+              </tr>
+              <tr>
+                <th>Net requirements</th>
+                @for (v of r.netRequirements; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '·' }}</td> }
+              </tr>
+              <tr>
+                <th>Planned receipts</th>
+                @for (v of r.plannedReceipts; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '·' }}</td> }
+              </tr>
+              <tr class="row-release">
+                <th>Planned releases</th>
+                @for (v of r.plannedReleases; track $index) { <td class="num" [class.zero]="!v">{{ v ? (v | number) : '·' }}</td> }
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Run log</h2>
+        <span class="section-hint">{{ runs().length }} recorded</span>
+      </div>
+
+      @if (runs().length) {
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Started</th>
+                <th>Trigger</th>
+                <th class="num">Demands</th>
+                <th class="num">Planned</th>
+                <th class="num">Late</th>
+                <th class="num">ms</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of runs(); track r.id) {
+                <tr>
+                  <td class="mono">{{ r.startedAtUtc | date: 'MMM d, HH:mm:ss' }}</td>
+                  <td class="mono muted">{{ r.trigger }}</td>
+                  <td class="num">{{ r.demandCount }}</td>
+                  <td class="num">{{ r.plannedOrderCount }}</td>
+                  <td class="num" [class.low-stock]="r.lateOrderCount > 0">{{ r.lateOrderCount }}</td>
+                  <td class="num muted">{{ r.durationMs }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="empty-note">
+          <span>No MRP runs recorded yet.</span>
+        </div>
+      }
+    </section>
   `,
 })
 export class PlanningComponent implements OnInit, OnDestroy {
@@ -194,7 +185,6 @@ export class PlanningComponent implements OnInit, OnDestroy {
   private readonly notify = inject(NotificationService);
   private poll?: Subscription;
 
-  readonly tab = signal<PlanningTab>('orders');
   readonly planned = signal<PlannedOrder[]>([]);
   readonly runs = signal<MrpRun[]>([]);
   readonly records = signal<MrpRecord[]>([]);
@@ -230,7 +220,7 @@ export class PlanningComponent implements OnInit, OnDestroy {
     this.api.runMrp().subscribe({
       next: res => {
         this.records.set(res.records.filter(r => r.grossRequirements.some(v => v > 0) || r.plannedReceipts.some(v => v > 0)));
-        this.notify.ok(`MRP finished: ${res.run.plannedOrderCount} planned orders.`);
+        this.notify.ok(`MRP finished — ${res.run.plannedOrderCount} planned orders.`);
         this.running.set(false);
         this.refresh();
       },

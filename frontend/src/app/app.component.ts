@@ -7,24 +7,31 @@ import { NotificationService } from './core/notification.service';
   standalone: true,
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
-    <div class="app-frame">
-      <header class="app-bar">
-        <div class="app-brand">Mini ERP</div>
-        <nav class="app-nav" aria-label="Main">
-          <a routerLink="/planning" routerLinkActive="active">MRP</a>
-          <a routerLink="/orders" routerLinkActive="active">Sales Orders</a>
+    <div class="shell">
+      <header class="site-head">
+        <div class="brand-wrap">
+          <a class="brand" routerLink="/planning">Mini ERP</a>
+          <span class="brand-note">shop floor</span>
+        </div>
+        <nav class="nav" aria-label="Main">
+          <a routerLink="/planning" routerLinkActive="active">Planning</a>
+          <a routerLink="/orders" routerLinkActive="active">Orders</a>
           <a routerLink="/items" routerLinkActive="active">Items &amp; BOM</a>
         </nav>
       </header>
 
-      @for (t of notify.toasts(); track t.id) {
-        <div class="notice-bar" [class.error]="t.kind === 'error'" role="status">
-          <span>{{ t.text }}</span>
-          <button type="button" class="notice-dismiss" (click)="notify.dismiss(t.id)">Dismiss</button>
+      @if (notify.toasts().length) {
+        <div class="notices">
+          @for (t of notify.toasts(); track t.id) {
+            <div class="notice" [class.error]="t.kind === 'error'" role="status">
+              <span>{{ t.text }}</span>
+              <button type="button" class="link-btn" (click)="notify.dismiss(t.id)">dismiss</button>
+            </div>
+          }
         </div>
       }
 
-      <main class="app-main">
+      <main>
         <router-outlet />
       </main>
     </div>

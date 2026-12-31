@@ -18,84 +18,90 @@ type StatusFilter = 'All' | 'Confirmed' | 'Cancelled';
   standalone: true,
   imports: [ReactiveFormsModule, DatePipe, DecimalPipe],
   template: `
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <h1 class="toolbar-title">Sales Orders</h1>
-        <span class="divider-v"></span>
-        <div class="filter-group" role="tablist" aria-label="Filter by status">
-          @for (tab of tabs; track tab) {
-            <button type="button" [class.active]="statusFilter() === tab" (click)="statusFilter.set(tab)">{{ tab }}</button>
-          }
-        </div>
-      </div>
-      <div class="toolbar-right">
-        <span class="stat-inline">Confirmed <strong>{{ confirmedCount() }}</strong></span>
-        <span class="divider-v"></span>
-        <span class="stat-inline">Total <strong>{{ orders().length }}</strong></span>
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Sales orders</h1>
+        <p class="page-meta">
+          <strong>{{ confirmedCount() }}</strong> confirmed
+          <span class="dot">&middot;</span>
+          <strong>{{ orders().length }}</strong> total
+          <span class="dot">&middot;</span>
+          every change publishes to RabbitMQ and replans MRP
+        </p>
       </div>
     </div>
 
-    <div class="split-pane">
-      <div class="pane-main">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Order #</th>
-                <th>Customer</th>
-                <th>Item</th>
-                <th class="num">Qty</th>
-                <th>Due date</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (o of filtered(); track o.id) {
-                <tr [class.cancelled]="o.status === 'Cancelled'">
-                  <td class="mono">{{ o.orderNumber }}</td>
-                  <td>{{ o.customerName }}</td>
-                  <td class="mono">{{ o.itemCode }}</td>
-                  <td class="num">{{ o.quantity | number }}</td>
-                  <td class="mono">{{ o.dueDate | date: 'yyyy-MM-dd' }}</td>
-                  <td class="no-strike">
-                    <span [class.flag-ok]="o.status === 'Confirmed'" [class.flag-late]="o.status === 'Cancelled'">{{ o.status }}</span>
-                  </td>
-                  <td class="num">
-                    @if (o.status === 'Confirmed') {
-                      <button type="button" class="text-btn danger-link" (click)="cancel(o)">Cancel</button>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-          @if (!filtered().length) {
-            <div class="empty-state">
-              <p>{{ statusFilter() === 'All' ? 'No sales orders yet.' : 'No orders match this filter.' }}</p>
-              <div class="empty-state-actions">
-                <button type="button" (click)="focusNewOrder(customerInput)">New order</button>
-                @if (statusFilter() !== 'All') {
-                  <button type="button" class="secondary" (click)="statusFilter.set('All')">Show all</button>
-                }
-              </div>
-            </div>
-          }
+    <div class="workspace">
+      <div class="workspace-main">
+        <div class="filter-row">
+          <div class="text-tabs" role="tablist" aria-label="Filter by status">
+            @for (tab of tabs; track tab) {
+              <button type="button" [class.active]="statusFilter() === tab" (click)="statusFilter.set(tab)">{{ tab }}</button>
+            }
+          </div>
         </div>
+
+        @if (filtered().length) {
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Item</th>
+                  <th class="num">Qty</th>
+                  <th>Due</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (o of filtered(); track o.id) {
+                  <tr [class.cancelled]="o.status === 'Cancelled'">
+                    <td class="code">{{ o.orderNumber }}</td>
+                    <td>{{ o.customerName }}</td>
+                    <td class="code">{{ o.itemCode }}</td>
+                    <td class="num">{{ o.quantity | number }}</td>
+                    <td class="mono">{{ o.dueDate | date: 'MMM d, yyyy' }}</td>
+                    <td class="no-strike">
+                      <span [class.status-ok]="o.status === 'Confirmed'" [class.status-muted]="o.status === 'Cancelled'">
+                        {{ o.status.toLowerCase() }}
+                      </span>
+                    </td>
+                    <td class="num">
+                      @if (o.status === 'Confirmed') {
+                        <button type="button" class="link-btn danger" (click)="cancel(o)">cancel</button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="empty-note">
+            <span>{{ statusFilter() === 'All' ? 'No sales orders yet.' : 'No orders match this view.' }}</span>
+            @if (statusFilter() !== 'All') {
+              <button type="button" class="link-btn" (click)="statusFilter.set('All')">Show all</button>
+            } @else {
+              <button type="button" class="link-btn" (click)="focusNewOrder(customerInput)">Enter one &rarr;</button>
+            }
+          </div>
+        }
       </div>
 
-      <aside class="pane-side">
-        <form class="pane-section" [formGroup]="form" (ngSubmit)="create()">
-          <div class="pane-section-head">
-            <h2 class="pane-section-title">New sales order</h2>
+      <aside class="workspace-side">
+        <form class="side-block" [formGroup]="form" (ngSubmit)="create()">
+          <div class="side-head">
+            <h2 class="side-title">New order</h2>
           </div>
           <div class="form-grid">
             <label class="span-2">Customer
-              <input #customerInput formControlName="customerName" />
+              <input #customerInput formControlName="customerName" placeholder="e.g. Aegean Bikes" />
             </label>
             <label class="span-2">Item
               <select formControlName="itemId">
-                @for (i of items(); track i.id) { <option [ngValue]="i.id">{{ i.code }} - {{ i.name }}</option> }
+                @for (i of items(); track i.id) { <option [ngValue]="i.id">{{ i.code }} — {{ i.name }}</option> }
               </select>
             </label>
             <label>Quantity
@@ -105,8 +111,8 @@ type StatusFilter = 'All' | 'Confirmed' | 'Cancelled';
               <input type="date" formControlName="dueDate" [min]="today" />
             </label>
           </div>
-          <div class="form-row">
-            <span class="muted" style="font-size: 11.5px;">Auto-replans MRP</span>
+          <div class="form-foot">
+            <span class="section-hint">Triggers MRP</span>
             <button type="submit" [disabled]="form.invalid || saving()">{{ saving() ? 'Saving…' : 'Place order' }}</button>
           </div>
         </form>
