@@ -10,9 +10,9 @@ using Orders.Api.Services;
 namespace Orders.Api.Controllers;
 
 public sealed record CreateOrderRequest(
-    [property: Required, StringLength(128, MinimumLength = 2)] string CustomerName,
-    [property: Range(1, int.MaxValue)] int ItemId,
-    [property: Range(0.001, 1_000_000)] decimal Quantity,
+    [Required, StringLength(128, MinimumLength = 2)] string CustomerName,
+    [Range(1, int.MaxValue)] int ItemId,
+    [Range(0.001, 1_000_000)] decimal Quantity,
     DateOnly DueDate);
 
 public sealed record OrderView(
