@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService } from '../core/api.service';
@@ -11,56 +11,125 @@ function isoDate(daysFromToday: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+type StatusFilter = 'All' | 'Confirmed' | 'Cancelled';
+
 @Component({
   selector: 'app-orders',
   standalone: true,
   imports: [ReactiveFormsModule, DatePipe, DecimalPipe],
   template: `
-    <h1>Sales orders</h1>
-    <p class="muted">Each confirmed or cancelled order is published to RabbitMQ; the planning service replans automatically.</p>
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <h1 class="toolbar-title">Sales Orders</h1>
+        <span class="divider-v"></span>
+        <div class="filter-group" role="tablist" aria-label="Filter by status">
+          @for (tab of tabs; track tab) {
+            <button type="button" [class.active]="statusFilter() === tab" (click)="statusFilter.set(tab)">{{ tab }}</button>
+          }
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <span class="stat-inline">Confirmed <strong>{{ confirmedCount() }}</strong></span>
+        <span class="divider-v"></span>
+        <span class="stat-inline">Total <strong>{{ orders().length }}</strong></span>
+      </div>
+    </div>
 
-    <section class="grid two">
-      <div class="card">
-        <table>
-          <thead><tr><th>Order</th><th>Customer</th><th>Item</th><th class="num">Qty</th><th>Due</th><th>Status</th><th></th></tr></thead>
-          <tbody>
-            @for (o of orders(); track o.id) {
-              <tr [class.muted]="o.status === 'Cancelled'">
-                <td><b>{{ o.orderNumber }}</b></td><td>{{ o.customerName }}</td><td>{{ o.itemCode }}</td>
-                <td class="num">{{ o.quantity | number }}</td><td>{{ o.dueDate | date: 'mediumDate' }}</td>
-                <td><span class="badge" [class.bad]="o.status === 'Cancelled'">{{ o.status }}</span></td>
-                <td>@if (o.status === 'Confirmed') { <button class="link" (click)="cancel(o)">cancel</button> }</td>
+    <div class="split-pane">
+      <div class="pane-main">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Order #</th>
+                <th>Customer</th>
+                <th>Item</th>
+                <th class="num">Qty</th>
+                <th>Due date</th>
+                <th>Status</th>
+                <th></th>
               </tr>
-            } @empty { <tr><td colspan="7" class="muted">No orders yet. Create one to drive the MRP.</td></tr> }
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              @for (o of filtered(); track o.id) {
+                <tr [class.cancelled]="o.status === 'Cancelled'">
+                  <td class="mono">{{ o.orderNumber }}</td>
+                  <td>{{ o.customerName }}</td>
+                  <td class="mono">{{ o.itemCode }}</td>
+                  <td class="num">{{ o.quantity | number }}</td>
+                  <td class="mono">{{ o.dueDate | date: 'yyyy-MM-dd' }}</td>
+                  <td class="no-strike">
+                    <span [class.flag-ok]="o.status === 'Confirmed'" [class.flag-late]="o.status === 'Cancelled'">{{ o.status }}</span>
+                  </td>
+                  <td class="num">
+                    @if (o.status === 'Confirmed') {
+                      <button type="button" class="text-btn danger-link" (click)="cancel(o)">Cancel</button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (!filtered().length) {
+            <div class="empty-state">
+              <p>{{ statusFilter() === 'All' ? 'No sales orders yet.' : 'No orders match this filter.' }}</p>
+              <div class="empty-state-actions">
+                <button type="button" (click)="focusNewOrder(customerInput)">New order</button>
+                @if (statusFilter() !== 'All') {
+                  <button type="button" class="secondary" (click)="statusFilter.set('All')">Show all</button>
+                }
+              </div>
+            </div>
+          }
+        </div>
       </div>
 
-      <form class="card" [formGroup]="form" (ngSubmit)="create()">
-        <h2>New sales order</h2>
-        <div class="fields">
-          <label>Customer <input formControlName="customerName" /></label>
-          <label>Item
-            <select formControlName="itemId">
-              @for (i of items(); track i.id) { <option [ngValue]="i.id">{{ i.code }} · {{ i.name }}</option> }
-            </select>
-          </label>
-          <label>Quantity <input type="number" formControlName="quantity" /></label>
-          <label>Due date <input type="date" formControlName="dueDate" [min]="today" /></label>
-        </div>
-        <button type="submit" [disabled]="form.invalid || saving()">Place order</button>
-      </form>
-    </section>
+      <aside class="pane-side">
+        <form class="pane-section" [formGroup]="form" (ngSubmit)="create()">
+          <div class="pane-section-head">
+            <h2 class="pane-section-title">New sales order</h2>
+          </div>
+          <div class="form-grid">
+            <label class="span-2">Customer
+              <input #customerInput formControlName="customerName" />
+            </label>
+            <label class="span-2">Item
+              <select formControlName="itemId">
+                @for (i of items(); track i.id) { <option [ngValue]="i.id">{{ i.code }} - {{ i.name }}</option> }
+              </select>
+            </label>
+            <label>Quantity
+              <input type="number" formControlName="quantity" />
+            </label>
+            <label>Due date
+              <input type="date" formControlName="dueDate" [min]="today" />
+            </label>
+          </div>
+          <div class="form-row">
+            <span class="muted" style="font-size: 11.5px;">Auto-replans MRP</span>
+            <button type="submit" [disabled]="form.invalid || saving()">{{ saving() ? 'Saving…' : 'Place order' }}</button>
+          </div>
+        </form>
+      </aside>
+    </div>
   `,
 })
 export class OrdersComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly notify = inject(NotificationService);
 
+  readonly tabs: StatusFilter[] = ['All', 'Confirmed', 'Cancelled'];
   readonly today = isoDate(0);
   readonly orders = signal<SalesOrder[]>([]);
   readonly items = signal<Item[]>([]);
   readonly saving = signal(false);
+  readonly statusFilter = signal<StatusFilter>('All');
+
+  readonly confirmedCount = computed(() => this.orders().filter(o => o.status === 'Confirmed').length);
+  readonly filtered = computed(() => {
+    const f = this.statusFilter();
+    return f === 'All' ? this.orders() : this.orders().filter(o => o.status === f);
+  });
 
   readonly form = inject(FormBuilder).nonNullable.group({
     customerName: ['', [Validators.required, Validators.minLength(2)]],
@@ -80,11 +149,15 @@ export class OrdersComponent implements OnInit {
 
   load() { this.api.orders().subscribe(o => this.orders.set(o)); }
 
+  focusNewOrder(input: HTMLInputElement) {
+    input.focus();
+  }
+
   create() {
     this.saving.set(true);
     this.api.createOrder(this.form.getRawValue()).subscribe({
       next: o => {
-        this.notify.ok(`${o.orderNumber} placed. Planning will update in a few seconds.`);
+        this.notify.ok(`${o.orderNumber} placed.`);
         this.orders.update(list => [...list, o].sort((a, b) => a.dueDate.localeCompare(b.dueDate)));
         this.form.controls.customerName.reset();
         this.saving.set(false);
